@@ -48,6 +48,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: AVVIO_SCRIPT }} />
       </head>
+      {/* min-h-dvh, NON min-h-full: nell'app installata su iPhone il 100% di
+          <html> è più basso dello schermo. Durante il cambio pagina (scheletro
+          corto) la pagina diventava più corta dello schermo e iOS spostava in
+          alto tutti gli elementi fissi, nav compresa, e li lasciava lì. */}
       <body className="relative flex min-h-dvh flex-col pb-[calc(4.5rem_+_env(safe-area-inset-bottom))] md:pb-0">
         <LangProvider lang={lang}>
           <TransizioneProvider>

@@ -65,6 +65,18 @@ async function onlyWordlePlayers(subs: SubRow[]): Promise<SubRow[]> {
   return subs.filter((s) => allowed.has(s.user_id));
 }
 
+// Chi ha già una partita (finita o iniziata) per quel giorno.
+async function playedToday(
+  table: "zip_games" | "wordle_games",
+  giorno: string,
+): Promise<Set<string>> {
+  const { data } = await createAdminClient()
+    .from(table)
+    .select("user_id")
+    .eq("giorno", giorno);
+  return new Set((data ?? []).map((r) => r.user_id as string));
+}
+
 export async function runJob(job: JobName) {
   const db = createAdminClient();
   const today = romeToday();
@@ -73,9 +85,13 @@ export async function runJob(job: JobName) {
     case "zip-morning": {
       // A chi è sul podio di ieri un messaggio personale, a tutti gli altri
       // l'avviso normale: una notifica sola a testa.
+      // Chi ha già giocato quello di oggi (dopo mezzanotte, prima delle 9)
+      // sa già che è online: niente notifica.
       const podio = await zipLeaderboard(dayBefore(today), 3);
       const posizione = new Map(podio.map((r, i) => [r.user_id, i]));
+      const giocato = await playedToday("zip_games", today);
       return sendToSubscriptions(await subscriptionsFor("zip"), (lang, userId) => {
+        if (giocato.has(userId)) return null;
         const n = dictionaries[lang].notifiche;
         const pos = posizione.get(userId);
         return {
@@ -90,11 +106,7 @@ export async function runJob(job: JobName) {
 
     case "zip-reminder": {
       // Chi ha già una partita oggi (finita o iniziata) non va disturbato.
-      const { data } = await db
-        .from("zip_games")
-        .select("user_id")
-        .eq("giorno", today);
-      const giocato = new Set((data ?? []).map((r) => r.user_id as string));
+      const giocato = await playedToday("zip_games", today);
       return sendToSubscriptions(await subscriptionsFor("zip"), (lang, userId) => {
         if (giocato.has(userId)) return null;
         const n = dictionaries[lang].notifiche;
@@ -108,7 +120,11 @@ export async function runJob(job: JobName) {
     }
 
     case "wordle-online": {
-      const subs = await onlyWordlePlayers(await subscriptionsFor("wordle"));
+      // Come per lo Zip: chi l'ha già aperta stanotte non va avvisato.
+      const giocato = await playedToday("wordle_games", today);
+      const subs = await onlyWordlePlayers(
+        (await subscriptionsFor("wordle")).filter((s) => !giocato.has(s.user_id)),
+      );
       return sendToSubscriptions(subs, (lang) => {
         const n = dictionaries[lang].notifiche;
         return {
